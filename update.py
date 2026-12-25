@@ -43,6 +43,25 @@ def check(host_port):
         return (host_port, False, 99.0)
 
 
+def find_csv():
+    """自动定位频道表，兼容中文名/英文名/任意含'组播地址'列的 CSV。"""
+    for name in ("河南联通组播.csv", "Henan Unicom Multicast.csv"):
+        p = os.path.join(BASE, name)
+        if os.path.exists(p):
+            return p
+    for name in sorted(os.listdir(BASE)):
+        if name.lower().endswith(".csv"):
+            p = os.path.join(BASE, name)
+            try:
+                with open(p, encoding="utf-8-sig") as f:
+                    header = f.readline()
+                if "组播地址" in header:
+                    return p
+            except OSError:
+                continue
+    return None
+
+
 def main():
     hosts = set()
     hp_file = os.path.join(BASE, "hosts.txt")
@@ -75,10 +94,11 @@ def main():
         print("无可用代理，保留上一版 live.m3u 不覆盖")
         return
 
-    csv_path = os.path.join(BASE, "河南联通组播.csv")
-    if not os.path.exists(csv_path):
-        print("缺少 河南联通组播.csv，仅输出 proxies.txt")
+    csv_path = find_csv()
+    if not csv_path:
+        print("缺少频道表 CSV（需含 组播地址 列），仅输出 proxies.txt")
         return
+    print(f"频道表：{os.path.basename(csv_path)}")
     rows = list(csv.DictReader(open(csv_path, encoding="utf-8-sig")))
     proxies = [hp for hp, _, _ in good]
     out = os.path.join(BASE, "live.m3u")
@@ -87,7 +107,7 @@ def main():
         f.write(f"# 河南联通组播单播清单 · GitHub Actions 自动更新 {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())}\n")
         for r in rows:
             mcast = r["组播地址"].replace("rtp://", "")
-            f.write(f'#EXTINF:-1 group-title="{r["分组"]}",{r["频道名"]} {r["分辨率"]}\n')
+            f.write(f'#EXTINF:-1 group-title="{r["分组"]}",{r["频道名"]}\n')
             for hp in proxies[:2]:
                 f.write(f"http://{hp}/udp/{mcast}\n")
     print(f"已生成 live.m3u：{len(rows)} 个频道，每频道最多 2 条备线")
